@@ -1,19 +1,19 @@
 # Conceptual Heat Pump Cycle Tool (CHPCT)
 
-This tool identifies the vapour-compression cycle with maximum COP for a given set of heat source and heat sink characteristics, heat exchanger pinch-point constraints, component efficiencies and refrigerant. The cycle is a single-stage vapour-compression cycle in which the expansion valve is replaced by a turbine expander, which delivers its work to the compressor shaft. It follows from a differential evolution optimization of the compressor pressure ratio, the temperature and entropy at the compressor inlet, and the temperature at the condenser outlet, subject to the pinch-point constraints of the evaporator and condenser. The figure below shows the resulting cycle of R1234ze(E), together with the expansion through an isentropic turbine (dashed) and through an expansion valve (dash-dotted). The diagram background is generated with [thermoplot](https://github.com/mths-mhln/thermoplot), of which a local copy is included in `src/thermoplot`.
+This tool identifies the vapour-compression cycle with maximum COP for a given set of heat source and heat sink characteristics, heat exchanger pinch-point constraints, component efficiencies and refrigerant. The cycle is a single-stage vapour-compression cycle in which the expansion valve is replaced by a turbine expander, which delivers its work to the compressor shaft. It follows from a differential evolution optimization of the compressor pressure ratio, the temperature and entropy at the compressor inlet, and the temperature at the condenser outlet, subject to the pinch-point constraints of the evaporator and condenser. The figure below shows the resulting cycle of R1234ze(E), together with the expansion through an isentropic turbine (dashed) and through an expansion valve (dash-dotted). The diagram background is generated with [thermoplot](https://github.com/mths-mhln/thermoplot), which is installed as a dependency.
 
 ![Conceptual heat pump cycle of R1234ze(E) in a T-s diagram](images/hp_cycle_TS.png)
 
 ## Dependencies
 
 - Python 3.13 or newer
-- CoolProp, matplotlib, numpy, rich and scipy, see `pyproject.toml`. The exact versions are recorded in `uv.lock`.
+- CoolProp, matplotlib, numpy, rich, scipy and [thermoplot](https://github.com/mths-mhln/thermoplot), see `pyproject.toml`. The exact versions are recorded in `uv.lock`, for thermoplot the commit of its GitHub repository. `uv lock --upgrade-package thermoplot` updates it to the latest commit.
 - NIST REFPROP. All thermodynamic properties are extracted from REFPROP through CoolProp, hence a REFPROP licence and installation are necessary. The tool does not fall back on the CoolProp equations of state.
 - A LaTeX installation, which is used for the text in the diagrams.
 
 ## Installation
 
-Clone the repository, create a virtual environment with [uv](https://docs.astral.sh/uv/) and install the tool in editable mode, which makes both `CHPC` and the local copy of `thermoplot` importable:
+Clone the repository, create a virtual environment with [uv](https://docs.astral.sh/uv/) and install the tool in editable mode, which makes `CHPC` importable and installs thermoplot from GitHub:
 
 ```bash
 git clone https://github.com/mths-mhln/CHPCT.git
