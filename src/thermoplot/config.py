@@ -56,19 +56,32 @@ class Config:
             "n_pts",
             "latex_formatting"
         ]
+        # optional settings with their default values: the number of isolines per isoline type. The numbers of isolines of the types that
+        # are not plotted in the specified diagram type are prohibited, such that the user is not under the impression that they have an effect.
+        optional_thermoplot_settings = {"n_quality_isolines": 10}
+        prohibited_thermoplot_settings = []
         if self.diagram_type == "TS":
             necessary_thermoplot_settings.extend([
                 "S_range",
                 "T_range"
             ])
+            optional_thermoplot_settings.update({"n_isobars": 12, "n_isenthalps": 18})
+            prohibited_thermoplot_settings = ["n_isotherms", "n_isentropes"]
         elif self.diagram_type == "PH":
             necessary_thermoplot_settings.extend([
                 "P_range",
                 "H_range"
             ])
+            optional_thermoplot_settings.update({"n_isotherms": 18, "n_isentropes": 12})
+            prohibited_thermoplot_settings = ["n_isobars", "n_isenthalps"]
         if not all(req in self.config_parser.options("THERMOPLOT SETTINGS") for req in necessary_thermoplot_settings):
             missing_reqs = [req for req in necessary_thermoplot_settings if req not in self.config_parser.options("THERMOPLOT SETTINGS")]
             raise ValueError(f"Missing necessary thermoplot settings in config file: {missing_reqs}")
-        self.thermoplot_settings = {key: self._parse_str_to_value(value) for key, value in self.config_parser.items("THERMOPLOT SETTINGS")}
+        for setting in prohibited_thermoplot_settings:
+            if setting in self.config_parser.options("THERMOPLOT SETTINGS"):
+                raise ValueError(f"{self.config_file} [THERMOPLOT SETTINGS]: '{setting}' must not be specified when diagram_type is "
+                                 f"'{self.diagram_type}', since these isolines are not plotted in this diagram type.")
+        # extract all settings, with the default value for every optional setting that is not specified
+        self.thermoplot_settings = optional_thermoplot_settings | {key: self._parse_str_to_value(value) for key, value in self.config_parser.items("THERMOPLOT SETTINGS")}
 
         

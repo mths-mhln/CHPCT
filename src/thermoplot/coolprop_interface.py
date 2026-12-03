@@ -20,6 +20,10 @@ class CoolPropAbstractState():
         avoids the cost of repeatedly calling AS.update() for every property you want at the same state point. The
         return value is then a tuple of floats/arrays (one per requested property, in the order given), matching the
         order of `prop`.
+
+        A phase can be imposed with the familiar PropsSI syntax, by appending it to an input key, e.g. "T|liquid" or
+        "T|gas". The equation of state is then evaluated directly at the inputs, without a phase-equilibrium flash,
+        which is necessary for metastable states inside the saturation dome.
     """
     # Lookup Tables. Replace old computational routines by a simple lookup, 
     # which allowed for less computations. 
@@ -214,40 +218,6 @@ class CoolPropAbstractState():
                 val = 1.0
         return float(val)
 
-    def _extract_multiple(self, AS: AbstractState, x_str_AS: str, x: float, y_str_AS: str, y: float, prop_AS_tuple: tuple[str], input_spec: CP.PQ_INPUTS, verbose: bool = False):
-        """
-        Same as _extract, but for a tuple of properties at the same (x, y) point. The AbstractState is updated only once, 
-        after which all requested properties are read off that single update. 
-
-        Returns
-        -------
-        output: tuple[float] | float
-            One value per property in prop_AS_tuple, in the same order. nan for points that are not valid for the AbstractState.
-            A single float if only one property is requested, as np.vectorize then expects a single output.
-        """
-        failed = CoolPropAbstractState._update_one(AS, x, y, input_spec, verbose)
-        if failed:
-            # the critical point recovery is property specific, hence fall back on _extract for every property.
-            vals = [self._extract(AS, x_str_AS, x, y_str_AS, y, prop_AS, input_spec, verbose) for prop_AS in prop_AS_tuple]
-        else:
-            vals = []
-            for prop_AS in prop_AS_tuple:
-                if prop_AS == "drhomassdPcT":
-                    val = AS.first_partial_deriv(CP.iP, CP.iDmass, CP.iT)
-                elif prop_AS == "dPdDmass_constUmass":
-                    val = AS.first_partial_deriv(CP.iP, CP.iDmass, CP.iUmass)
-                elif prop_AS == "dPdUmass_constDmass":
-                    val = AS.first_partial_deriv(CP.iP, CP.iUmass, CP.iDmass)
-                else:
-                    val = getattr(AS, prop_AS)()
-                if prop_AS == "Q":
-                    if val < 0.0:
-                        val = 0.0
-                    elif val > 1.0:
-                        val = 1.0
-                vals.append(float(val))
-        return tuple(vals) if len(vals) > 1 else vals[0]
-
     def _update_one(AS: AbstractState, x: float, y: float, 
                     input_spec: CP.PQ_INPUTS, verbose: bool = False) -> bool:
         """
@@ -390,20 +360,41 @@ class CoolPropAbstractState():
             requested property is read off that single update, instead of updating once per property.
         x_str: str
             String corresponding to one of the input variables, e.g. "T" for temperature or "P" for pressure.
+            A phase may be imposed by appending it to the key, e.g. "T|liquid" or "T|gas" (CoolProp phase names).
         x: float | np.ndarray
             Value of the first input variable, e.g. temperature or pressure. Can be a float for single point evaluation, or a numpy array for vectorized evaluation.
         y_str: str
             String corresponding to the other input variable, e.g. "T" for temperature or "P" for pressure.
         y: float | np.ndarray
             Value of the second input variable e.g. temperature or pressure. Can be a float for single point evaluation, or a numpy array for vectorized evaluation.
-        
+
         Result
         ------
         output: float | np.ndarray | tuple[float | np.ndarray, ...]
-            Value of the desired output variable, e.g. temperature or pressure. Will be a float for single point evaluation, or a numpy array for vectorized evaluation. 
+            Value of the desired output variable, e.g. temperature or pressure. Will be a float for single point evaluation, or a numpy array for vectorized evaluation.
             For points that are not valid for the AbstractState (e.g. points outside the phase envelope), nan will be returned.
             If `prop` was a tuple, a tuple of such values is returned instead, one per requested property, in the
             same order as `prop`.
+        """
+        # Phase imposition with the PropsSI syntax "T|liquid": strip the phase from the input key, and impose it on the AbstractState for the
+        # duration of this call only. CoolProp then evaluates the equation of state directly at the inputs instead of performing a phase-equilibrium
+        # flash, which would otherwise return the two-phase mixture for states inside the saturation dome.
+        phase = None
+        if x_str is not None and "|" in x_str:
+            x_str, phase = x_str.split("|")
+        if y_str is not None and "|" in y_str:
+            y_str, phase = y_str.split("|")
+        if phase is None:
+            return self._PropsSI(prop, x_str, x, y_str, y, verbose)
+        self._abstract_state.specify_phase(CP.get_phase_index(f"phase_{phase}"))
+        try:
+            return self._PropsSI(prop, x_str, x, y_str, y, verbose)
+        finally:
+            self._abstract_state.unspecify_phase()
+
+    def _PropsSI(self, prop: str | tuple[str], x_str: str = None, x: float | np.ndarray = None, y_str: str = None, y: float | np.ndarray = None, verbose: bool = False) -> float | np.ndarray:
+        """
+        PropsSI without phase imposition. See PropsSI for the arguments and the result.
         """
         # get previously instantiated abstractstate object
         AS = self._abstract_state
@@ -430,6 +421,7 @@ class CoolPropAbstractState():
             prop_mass_tuple = tuple(self._apply_mass_syntax(p) for p in prop)
             prop_AS_tuple = tuple(self._apply_abstractstate_method_syntax(p) for p in prop_mass_tuple)
             
+            vals = []
             for prop_AS in prop_AS_tuple:
                 if prop_AS in ("Tcrit", "Pcrit", "Dcrit", "Tmax", "M", "Ttriple"):
                     if prop_AS == "Tcrit":
@@ -445,15 +437,14 @@ class CoolPropAbstractState():
                     if prop_AS == "Ttriple":
                         return AS.Ttriple()
 
-            # define a an np.vectorize object capable of looping over the x, y input, which updates the 
-            # AbstractState only once per point and returns one output per requested property.  
-            extractor = np.vectorize(
-                self._extract_multiple,
-                otypes=[float] * len(prop_AS_tuple),
-                excluded={0, 1, 3, 5, 6, 7},  # everything except x (2) and y (4)
-            )
-            vals = extractor(AS, x_str_AS, x, y_str_AS, y, prop_AS_tuple, input_spec, verbose)
-            return vals if len(prop_AS_tuple) > 1 else (vals,)
+                # define a an np.vectorize object capable of looping over the x, y input.  
+                extractor = np.vectorize(
+                    self._extract,
+                    otypes=[float],
+                    excluded={0, 1, 3, 5, 6, 7, 8},  # everything except x (2) and y (3)
+                )
+                vals.append(extractor(AS, x_str_AS, x, y_str_AS, y, prop_AS, input_spec, verbose))
+            return tuple(vals)
 
         else: 
             prop_mass = self._apply_mass_syntax(prop)
