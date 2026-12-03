@@ -2,7 +2,7 @@ import functools
 import itertools
 import numpy as np
 import scipy.optimize as opt
-from thermoplot import CoolPropAbstractState
+from CHPC.fluid_properties.coolprop_interface import CoolPropAbstractState
 from CHPC.utils.logger import setup_logger
 logger = setup_logger()
 
