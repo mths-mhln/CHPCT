@@ -7,23 +7,36 @@ This tool identifies the vapour-compression cycle with maximum COP for a given s
 ## Dependencies
 
 - Python 3.13 or newer
-- CoolProp, matplotlib, numpy, rich, scipy and [thermoplot](https://github.com/mths-mhln/thermoplot), see `pyproject.toml`. The exact versions are recorded in `uv.lock`, for thermoplot the commit of its GitHub repository. `uv lock --upgrade-package thermoplot` updates it to the latest commit.
+- CoolProp, matplotlib, numpy, rich, scipy and [thermoplot](https://github.com/mths-mhln/thermoplot), installed in their latest versions. The exact versions with which CHPCT was last tested are recorded in `uv.lock`. Of thermoplot, the latest commit of its GitHub repository is installed, for which git must be installed. While developing both, `uv pip install -e path/to/thermoplot` (pip: `pip install -e path/to/thermoplot`) replaces it by a local clone.
 - NIST REFPROP. All thermodynamic properties are extracted from REFPROP through CoolProp, hence a REFPROP licence and installation are necessary. The tool does not fall back on the CoolProp equations of state.
 - A LaTeX installation, which is used for the text in the diagrams.
 
 ## Installation
 
-Clone the repository, create a virtual environment with [uv](https://docs.astral.sh/uv/) and install the tool in editable mode, which makes `CHPC` importable and installs thermoplot from GitHub:
+CHPCT is installed with [uv](https://docs.astral.sh/uv/) as standard, which is installed once per system with `pip install uv`, or with the standalone installer from the [uv installation guide](https://docs.astral.sh/uv/getting-started/installation/). Installing with pip works as well, with the pip commands in the comments below. Clone the repository and create the virtual environment `.venv`:
 
 ```bash
 git clone https://github.com/mths-mhln/CHPCT.git
 cd CHPCT
-uv venv
-.venv\Scripts\activate
-uv pip install -e .
+uv venv                         # pip: python -m venv .venv
 ```
 
-On Linux and macOS the environment is activated with `source .venv/bin/activate`. A regular `python -m venv .venv` followed by `pip install -e .` should work as well.
+Activate the virtual environment, once per terminal session:
+
+```bash
+.venv\Scripts\activate          # Windows (PowerShell or cmd)
+source .venv/Scripts/activate   # Windows (Git Bash)
+source .venv/bin/activate       # macOS and Linux
+```
+
+If PowerShell refuses to run the activation script, allow local scripts once with `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`. Install CHPCT in editable mode, together with the latest versions of its dependencies, after which scripts are run with `python` as usual:
+
+```bash
+uv pip install -e .             # pip: pip install -e .
+python main.py
+```
+
+If a newer version of a dependency causes problems: the exact versions with which CHPCT was last tested are recorded in `uv.lock`, and `uv sync` installs those.
 
 ## Source structure
 

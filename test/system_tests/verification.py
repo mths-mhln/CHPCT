@@ -25,10 +25,15 @@ general_config = config.generalConfig()
 # in the analyses
 cycle_config["PR_max"] = 90.0
 
+# pocketTHERM metrics that have a different key in compute_performance. pocketTHERM expands through a valve, hence its
+# compressor work and heat input correspond to the isenthalpic expansion of the model
+MODEL_KEYS = {"Ẇ_comp": "Ẇ_comp_isenth", "Q_in": "Q_in_isenth"}
+
 
 def _append_verification_rows(table, refrigerant, perf, mtw_perf):
     max_discrepancy = 0.0
     for metric, mtw_value in mtw_perf.items():
+        metric = MODEL_KEYS.get(metric, metric)
         model_value = perf[metric]
         if mtw_value == 0:
             rel_error = float("nan")
