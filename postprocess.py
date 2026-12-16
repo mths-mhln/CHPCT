@@ -1,7 +1,7 @@
 import matplotlib.pyplot as plt
 import numpy as np
 
-from CHPC.post_processing.visualization import make_cycle_plots, make_COP_vs_eff_plot, make_empty_thdy_plot
+from CHPC.post_processing.visualization import make_cycle_plots, make_COP_vs_eff_plot
 
 
 
@@ -22,14 +22,6 @@ plt.show()
 
 # data = np.load("results/COP_investigations/CO2/data/COP_vs_eff_CO2_COP_turb.npz")
 # make_COP_vs_eff_plot(data["X"], data["Y"], data["Z"], refrigerant="CO2")
-# plt.show()
-
-
-
-
-# Empty T-s and p-h diagrams of a substance, optionally with its spinodal curves
-# make_empty_thdy_plot("TS", "R1233zd(E)", show_spinodal=False)
-# make_empty_thdy_plot("PH", "R1233zd(E)", show_spinodal=False)
 # plt.show()
 
 

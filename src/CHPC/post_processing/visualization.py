@@ -3,7 +3,6 @@ import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
 from matplotlib import patheffects
-from scipy.optimize import brentq
 from pathlib import Path
 
 from thermoplot import thermoplot_cached, configure_matplotlib
@@ -21,121 +20,6 @@ THERMOPLOT_CONFIG_DIR = Path(__file__).resolve().parents[3] / "config" / "thermo
 # (and critical point) in entropy and temperature, or enthalpy and the logarithm of pressure.
 TS_MARGINS = {"s_left": 0.2, "s_right": 0.2, "T_bot": 0.25, "T_top": 0.35}
 PH_MARGINS = {"h_left": 0.3, "h_right": 0.15, "p_bot": 0.1, "p_top": 0.2}
-
-
-
-# Spinodal computation
-# ====================
-def _dpdrho_T(AS, rho, T):
-    """Return dP/dρ|T at a given (ρ, T) using CoolProp's derivative interface."""
-    return float(AS.PropsSI("d(P)/d(D)|T", "Dmass", rho, "T", T))
-
-
-def _find_spinodal_manual(refrigerant, T_min_override=None, T_max_override=None, n_T=100):
-    """For each isotherm, find the two densities where dP/dρ|T = 0.
-    If T_min_override/T_max_override are provided, use those; otherwise use defaults.
-    Returns separate arrays for liquid and vapour spinodal branches in (T, rho, P) space."""
-    try:
-        AS = _get_abstract_state(f"REFPROP::{refrigerant}")
-        T_c = AS.PropsSI("Tcrit")
-        rho_c = AS.PropsSI("Dcrit")
-        T_min_default = max(AS.PropsSI("Ttriple") + 1.0, 200.0)
-        T_max_default = T_c - 0.5
-        
-        # Use provided bounds or defaults
-        T_min = T_min_override if T_min_override is not None else T_min_default
-        T_max = T_max_override if T_max_override is not None else T_max_default
-        
-        # Clamp T_max to below critical point
-        T_max = min(T_max, T_c - 0.5)
-        # Ensure T_min is valid
-        T_min = max(T_min, T_min_default)
-        
-        if T_max <= T_min:
-            return None, None, None, None, None, None
-
-        T_vals = np.linspace(T_min, T_max, n_T)
-        liq_T, liq_rho, liq_P = [], [], []
-        vap_T, vap_rho, vap_P = [], [], []
-
-        for T in T_vals:
-            try:
-                # Get saturation densities as bracket bounds
-                rho_liq_sat = float(AS.PropsSI("Dmass", "Q", 0.0, "T", T))
-                rho_vap_sat = float(AS.PropsSI("Dmass", "Q", 1.0, "T", T))
-
-                # Liquid spinodal: dP/dρ|T = 0 between rho_c and rho_liq_sat
-                rho_lo, rho_hi = rho_c * 1.01, rho_liq_sat * 0.999
-                dpdrho_lo = _dpdrho_T(AS, rho_lo, T)
-                dpdrho_hi = _dpdrho_T(AS, rho_hi, T)
-                if np.isfinite(dpdrho_lo) and np.isfinite(dpdrho_hi) and dpdrho_lo * dpdrho_hi < 0:
-                    rho_sp = brentq(lambda r: _dpdrho_T(AS, r, T), rho_lo, rho_hi, xtol=1e-6)
-                    liq_T.append(T)
-                    liq_rho.append(rho_sp)
-                    liq_P.append(float(AS.PropsSI("P", "Dmass", rho_sp, "T", T)))
-
-                # Vapour spinodal: dP/dρ|T = 0 between rho_vap_sat and rho_c
-                rho_lo, rho_hi = rho_vap_sat * 1.001, rho_c * 0.99
-                dpdrho_lo = _dpdrho_T(AS, rho_lo, T)
-                dpdrho_hi = _dpdrho_T(AS, rho_hi, T)
-                if np.isfinite(dpdrho_lo) and np.isfinite(dpdrho_hi) and dpdrho_lo * dpdrho_hi < 0:
-                    rho_sp = brentq(lambda r: _dpdrho_T(AS, r, T), rho_lo, rho_hi, xtol=1e-6)
-                    vap_T.append(T)
-                    vap_rho.append(rho_sp)
-                    vap_P.append(float(AS.PropsSI("P", "Dmass", rho_sp, "T", T)))
-            except Exception:
-                continue
-
-        return (np.array(liq_T), np.array(liq_rho), np.array(liq_P),
-                np.array(vap_T), np.array(vap_rho), np.array(vap_P))
-    except Exception:
-        return None, None, None, None, None, None
-
-
-def _get_spinodal_ts(refrigerant, T_lo=None, T_hi=None):
-    """Compute spinodal curve and convert to (s, T) coordinates for TS diagram.
-    If T_lo/T_hi provided, compute spinodal across that range."""
-    liq_T, liq_rho, liq_P, vap_T, vap_rho, vap_P = _find_spinodal_manual(
-        refrigerant, T_min_override=T_lo, T_max_override=T_hi, n_T=120
-    )
-    if liq_T is None or len(liq_T) == 0:
-        return None, None, None, None
-
-    AS = _get_abstract_state(f"REFPROP::{refrigerant}")
-    liq_s = AS.PropsSI("S", "Dmass", liq_rho, "T", liq_T)
-    vap_s = AS.PropsSI("S", "Dmass", vap_rho, "T", vap_T)
-    return np.array(liq_s), np.array(liq_T), np.array(vap_s), np.array(vap_T)
-
-
-def _get_spinodal_ph(refrigerant, p_lo=None, p_hi=None):
-    """Compute spinodal curve and convert to (h, p) coordinates for PH diagram.
-    If p_lo/p_hi provided, convert pressure range to temperature range for spinodal computation."""
-    AS = _get_abstract_state(f"REFPROP::{refrigerant}")
-
-    # Convert pressure bounds to approximate temperature bounds (saturation temperature)
-    T_min = float(AS.PropsSI("T", "P", p_lo, "Q", 0.0)) if p_lo is not None else None
-    T_max = float(AS.PropsSI("T", "P", p_hi, "Q", 1.0)) if p_hi is not None else None
-    T_min = None if T_min is not None and not np.isfinite(T_min) else T_min
-    T_max = None if T_max is not None and not np.isfinite(T_max) else T_max
-    
-    liq_T, liq_rho, liq_P, vap_T, vap_rho, vap_P = _find_spinodal_manual(
-        refrigerant, T_min_override=T_min, T_max_override=T_max, n_T=120
-    )
-    if liq_T is None or len(liq_T) == 0:
-        return None, None, None, None
-
-    liq_h = AS.PropsSI("H", "Dmass", liq_rho, "T", liq_T)
-    vap_h = AS.PropsSI("H", "Dmass", vap_rho, "T", vap_T)
-    return np.array(liq_h), np.array(liq_P), np.array(vap_h), np.array(vap_P)
-
-
-def _draw_spinodal(ax, x_liq, y_liq, x_vap, y_vap):
-    if x_liq is not None and len(x_liq) > 2:
-        ax.plot(x_liq, y_liq, color='#8B0000', ls='--', lw=1.2, zorder=2,
-                label='Spinodal (liquid)')
-    if x_vap is not None and len(x_vap) > 2:
-        ax.plot(x_vap, y_vap, color='#DC143C', ls='--', lw=1.2, zorder=2,
-                label='Spinodal (vapour)')
 
 
 
@@ -717,91 +601,6 @@ def _make_plot_ph(cycle_data, perf, ph_data, cycle_config, thermoplot_config_fil
 
 
 
-# Empty diagrams
-# ==============
-def _make_empty_plot_ts(refrigerant, thermoplot_config_file, show_spinodal=False):
-    warnings.filterwarnings("ignore")
-    cycle_config = {"refrigerant": refrigerant}
-    T_crit = _q("Tcrit", cycle_config=cycle_config)
-    T_trip = _q("Ttriple", cycle_config=cycle_config)
-    T_arr = np.linspace(T_trip*1.001, T_crit*0.9999, 300)
-    s_dome = np.concatenate([_q("S", "T", T_arr, "Q", 0, cycle_config=cycle_config),
-                             _q("S", "T", T_arr, "Q", 1, cycle_config=cycle_config)])
-    T_dome = np.concatenate([T_arr, T_arr])
-    valid_dome = np.isfinite(s_dome)
-    if valid_dome.sum() < 5:
-        raise ValueError(f"Unable to build TS saturation dome for {refrigerant}.")
-
-    s_lo_raw = np.min(s_dome[valid_dome])
-    s_hi_raw = np.max(s_dome[valid_dome])
-    T_lo_raw = np.min(T_dome[valid_dome])
-    T_hi_raw = np.max(T_dome[valid_dome])
-    ds = max(s_hi_raw - s_lo_raw, 1e-6)
-    dT = max(T_hi_raw - T_lo_raw, 1e-6)
-
-    # Expand the visible domain beyond the saturation dome.
-    s_lo = s_lo_raw - 0.12 * ds
-    s_hi = s_hi_raw + 0.18 * ds
-    T_lo = T_lo_raw
-    T_hi = max(T_hi_raw + 0.11 * dT, T_crit * 1.175 if np.isfinite(T_crit) else T_hi_raw + 0.11 * dT)
-
-    fig = thermoplot_cached(str(thermoplot_config_file), {
-        "fluid_name": refrigerant, "S_range": [s_lo, s_hi], "T_range": [T_lo, T_hi]})
-    ax = fig.get_axes()[0]
-
-    # Optional: true spinodal lines computed via dP/drho|T = 0
-    if show_spinodal:
-        try:
-            _draw_spinodal(ax, *_get_spinodal_ts(refrigerant, T_lo=T_lo, T_hi=T_hi))
-        except Exception:
-            pass
-
-    fig.tight_layout()
-    return fig
-
-
-def _make_empty_plot_ph(refrigerant, thermoplot_config_file, show_spinodal=False):
-    warnings.filterwarnings("ignore")
-    cycle_config = {"refrigerant": refrigerant}
-    p_crit = _q("Pcrit", cycle_config=cycle_config)
-    T_trip = _q("Ttriple", cycle_config=cycle_config)
-    p_trip = _q("P", "T", T_trip*1.001, "Q", 0, cycle_config=cycle_config)
-    p_arr = np.geomspace(p_trip*1.01, p_crit*0.9999, 300)
-    h_dome = np.concatenate([_q("H", "P", p_arr, "Q", 0, cycle_config=cycle_config),
-                             _q("H", "P", p_arr, "Q", 1, cycle_config=cycle_config)])
-    p_dome = np.concatenate([p_arr, p_arr])
-    valid_dome = np.isfinite(h_dome)
-    if valid_dome.sum() < 5:
-        raise ValueError(f"Unable to build PH saturation dome for {refrigerant}.")
-
-    h_lo_raw = np.min(h_dome[valid_dome])
-    h_hi_raw = np.max(h_dome[valid_dome])
-    p_lo_raw = max(np.min(p_dome[valid_dome]), 1e2)
-    p_hi_raw = np.max(p_dome[valid_dome])
-    dh = max(h_hi_raw - h_lo_raw, 1e-6)
-
-    # Expand the visible domain beyond the saturation dome.
-    h_lo = h_lo_raw - 0.12 * dh
-    h_hi = h_hi_raw + 0.18 * dh
-    p_lo = p_lo_raw
-    p_hi = max(p_hi_raw * 1.6, p_crit * 1.4 if np.isfinite(p_crit) else p_hi_raw * 1.6)
-
-    fig = thermoplot_cached(str(thermoplot_config_file), {
-        "fluid_name": refrigerant, "H_range": [h_lo, h_hi], "P_range": [p_lo, p_hi]})
-    ax = fig.get_axes()[0]
-
-    # Optional: true spinodal lines computed via dP/drho|T = 0
-    if show_spinodal:
-        try:
-            _draw_spinodal(ax, *_get_spinodal_ph(refrigerant, p_lo=p_lo, p_hi=p_hi))
-        except Exception:
-            pass
-
-    fig.tight_layout()
-    return fig
-
-
-
 # TS or PH plotting
 # =================
 def make_thdy_plot(
@@ -826,21 +625,6 @@ def make_thdy_plot(
           else _make_plot_ph(cycle_data, perf, ph_data, cycle_config, thermoplot_config_file, verification_data=verification_data, margins=margins)
     output_root = Path(output_dir)
     output_path = output_root / refrigerant / f"Conceptual HP Cycle - {refrigerant} - {diagram_type}{file_suffix}.pdf"
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(output_path, dpi=1000, bbox_inches="tight")
-    if verbose:
-        logger.info(f"Saved: {output_path}")
-    return fig
-
-
-def make_empty_thdy_plot(diagram_type, refrigerant, output_dir="results/substance_thermodynamic_diagrams", show_spinodal=False, thermoplot_config_file=None, verbose=True):
-    configure_matplotlib()
-    if thermoplot_config_file is None:
-        thermoplot_config_file = THERMOPLOT_CONFIG_DIR / f"{diagram_type}.ini"
-    fig = (_make_empty_plot_ts(refrigerant, thermoplot_config_file, show_spinodal=show_spinodal) if diagram_type == "TS" 
-           else _make_empty_plot_ph(refrigerant, thermoplot_config_file, show_spinodal=show_spinodal))
-    output_root = Path(output_dir)
-    output_path = output_root / refrigerant / f"Thermodynamic Diagram - {refrigerant} - {diagram_type}.pdf"
     output_path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(output_path, dpi=1000, bbox_inches="tight")
     if verbose:
