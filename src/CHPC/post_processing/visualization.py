@@ -793,7 +793,8 @@ def make_optimizer_progress_plot(
     ax.set_ylabel(r"$\mathrm{COP}_{\mathrm{turb}}\ [-]$", fontsize=label_fontsize)
     ax.tick_params(axis="both", labelsize=tick_fontsize)
     ax.grid(True, alpha=0.25)
-    ax.legend(loc="upper right", fontsize=legend_fontsize, framealpha=0.85)
+    # legend in one row above the axes, inside them it covers the converged candidates in the top right corner
+    ax.legend(loc="lower center", bbox_to_anchor=(0.5, 1.0), ncol=3, fontsize=legend_fontsize, frameon=False)
 
     fig.tight_layout()
 
