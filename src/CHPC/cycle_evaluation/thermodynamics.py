@@ -406,7 +406,7 @@ def evaluate_cycle_candidate(cycle_config, PR, T_ref_1, s_ref_1, T_ref_3, verbos
         h_ref_3, s_ref_3 = _cp_props(("H", "S"), "T", T_ref_3, "P", p_ref_2, fluid)
         Tcrit = _cp_props("Tcrit", fluid)
         s_crit = _cp_props("S", "P", Pcrit, "T", Tcrit, fluid)
-        if T_ref_2 < T_ref_3 * 0.99:
+        if T_ref_2 < T_ref_3 * 0.99 or s_ref_3 > s_crit * 0.95:
             if verbose:
                 logger.info(f"Candidate rejected due to ref_2/ref_3 constraints: T_ref_2={T_ref_2:.2f} K, T_ref_3={T_ref_3:.2f} K, s_ref_3={s_ref_3:.4f}, s_crit={s_crit:.4f}")
             return None

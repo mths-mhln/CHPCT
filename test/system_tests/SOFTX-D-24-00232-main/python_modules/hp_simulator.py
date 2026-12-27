@@ -23,9 +23,10 @@ def simulate_HP(flu,x,eta,hot,cld,n_hxc,ts_flg,*args):
     [mdot,UAc,ppc,ppc_min] = addition_hxc(
         flu,props[:,6:10],cld[0],x[5],cld[1],cld[2],n_hxc[0:2])
 
-    # size heat rejection heat exchanger:
+    # size heat rejection heat exchanger. n_hxc[3:7] instead of n_hxc[3:6], since the supercritical branch of
+    # rejection_hxc reads the fourth entry n[3]:
     [tho,UAh,pph,pph_min] = rejection_hxc(
-        flu,props[:,1:5],mdot,hot[0],hot[1],hot[2],n_hxc[3:6])
+        flu,props[:,1:5],mdot,hot[0],hot[1],hot[2],n_hxc[3:7])
 
     # size recuperator:
     if (x[4] > 0):
@@ -199,6 +200,14 @@ def compression(flu,props_in,region,p_out,eta,satv,satl):
     # unpack compressor inlet conditions:
     h_in = props_in[2]
     s_in = props_in[3]
+
+    # supercritical outlet pressure (satv = satl = None), the outlet is single phase. Added for the CO2 verification,
+    # the original code unpacks the saturated conditions below regardless of the outlet pressure.
+    if satv is None:
+        flu.psflash_mass(p_out,s_in,region)
+        h_out = h_in + (flu.fluid.hmass() - h_in)/eta
+        flu.phflash_mass(p_out,h_out,region)
+        return np.array([flu.fluid.T(), p_out, h_out, flu.fluid.smass(), flu.fluid.rhomass()])
 
     # unpack saturated conditions at outlet pressure:
     [tsat,dum,hsatl,ssatl,dsatl] = satl

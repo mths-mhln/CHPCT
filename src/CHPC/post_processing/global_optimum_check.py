@@ -147,10 +147,13 @@ def make_candidate_scatter_matrix(results_file, other_results_files=(), output_d
 
 
 def summarize_global_optimum_check(results_files):
-    """Log the optimum of every seed, and the coverage of the design space by the candidates of the first seed.
+    """Log the optimum of every seed, the spread of the COP and the design vector over the seeds, and the coverage of
+    the design space by the candidates of the first seed.
 
     Returns:
-        List with the optimum of every seed, and the coverage metrics of the initial population and all candidates.
+        List with the optimum of every seed, dictionary with the maximum difference of every design variable over the
+        seeds (absolute, and relative to the width of its bounds), and the coverage metrics of the initial population and
+        all candidates.
     """
     optima = []
     for f in results_files:
@@ -164,14 +167,24 @@ def summarize_global_optimum_check(results_files):
     logger.info(f"COP_turb over all seeds: {cop.min():.4f} to {cop.max():.4f} (spread {100 * (cop.max() - cop.min()) / cop.max():.3f} %)")
 
     r = load_results(results_files[0])
-    x = np.asarray(r["cycle_data"]["optimization_trace"]["x"])
     bounds = _search_bounds(r["cycle_config"])
+
+    # maximum difference of every design variable over the seeds, relative to the width of its bounds to compare them
+    design_vector_spread = {}
+    for (name, unit), (lo, hi) in zip({"PR": "-", "T_ref_1": "K", "s_ref_1": "J/kg/K", "T_ref_3": "K"}.items(), bounds):
+        values = np.array([o[name] for o in optima])
+        diff = values.max() - values.min()
+        design_vector_spread[name] = dict(max_difference=diff, max_difference_rel_bounds=diff / (hi - lo))
+        logger.info(f"{name} over all seeds: {values.min():.4f} to {values.max():.4f} {unit} (max. difference "
+                    f"{diff:.4f} {unit}, {100 * diff / (hi - lo):.3f} % of the bound width)")
+
+    x = np.asarray(r["cycle_data"]["optimization_trace"]["x"])
     n_population = int(r["general_config"].get("de_popsize", 30)) * len(bounds)
     coverage = {"initial population": coverage_metrics(x[:n_population], bounds), "all candidates": coverage_metrics(x, bounds)}
     for name, m in coverage.items():
         logger.info(f"{name}: {m['n']} candidates, {100 * m['visited_cells']:.1f} % of the cells visited, CD {m['CD']:.4f} "
                     f"(random sample {m['CD_random']:.4f}, all in the centre {m['CD_centre']:.4f})")
-    return optima, coverage
+    return optima, design_vector_spread, coverage
 
 
 if __name__ == "__main__":

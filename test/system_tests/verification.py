@@ -11,6 +11,7 @@ from CHPC.utils.logger import setup_logger
 from HP_CoolProp_example import MTW_HP_calculator
 import numpy as np
 import warnings
+from CoolProp.CoolProp import PropsSI
 
 from rich.console import Console
 from rich.table import Table
@@ -21,9 +22,6 @@ console = Console()
 config = Config(f"{SCRIPT_DIR}/verification.ini")
 cycle_config = config.cycleConfig()
 general_config = config.generalConfig()
-# for these heat source and sink temperatures, the MM cycle requires a pressure ratio above the upper bound of 30 used 
-# in the analyses
-cycle_config["PR_max"] = 90.0
 
 # pocketTHERM metrics that have a different key in compute_performance. pocketTHERM expands through a valve, hence its
 # compressor work and heat input correspond to the isenthalpic expansion of the model
@@ -65,7 +63,7 @@ def verification(verification_table = False, generate_thdy_diagrams=False, thres
         table.add_column("Rel. Error", justify="right")
 
         overall_max_discrepancy = 0.0
-        for working_fluid in ["R1233zd(E)", "n-pentane", "MM"]:  
+        for working_fluid in ["R1233zd(E)", "n-pentane", "CO2"]:
             cycle_config["refrigerant"] = working_fluid
             logger.info(f"Evaluating conceptual heat pump cycle for refrigerant: {cycle_config['refrigerant']}")
             state = solve_cycle(cycle_config, general_config, verbose = False)
@@ -81,7 +79,9 @@ def verification(verification_table = False, generate_thdy_diagrams=False, thres
                 "T_evap": state["T_ev"], #When using MTW code, I stick to MTW nomenclature, hence the difference in variable names
                 "PR": perf["PR"],
                 "dtsh": state["T_ref_1"] - state["T_ev"],
-                "dtsc": state["T_cond"] - state["T_ref_3"],
+                # for a transcritical cycle (CO2), pocketTHERM sets the gas cooler outlet temperature to T_crit - dtsc
+                "dtsc": (PropsSI("Tcrit", f"REFPROP::{cycle_config['refrigerant']}") if state["supercritical_cycle"]
+                         else state["T_cond"]) - state["T_ref_3"],
                 "T_co": state["T_c_out"],
                 "eta": cycle_config["η_compr"],
                 "refrigerant": cycle_config["refrigerant"]

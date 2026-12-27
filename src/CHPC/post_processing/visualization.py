@@ -781,7 +781,11 @@ def make_optimizer_progress_plot(
                   color="#d64545", label=rf"$\mathrm{{Infeasible\ candidate\ (m={n_failed})}}$",
                   rasterized=True)
 
-    ax.plot(eval_idx, cop_best_so_far, color="black", lw=1.1,
+    # The best-so-far curve is a step function: keep only the evaluations where it improves (plus the last one),
+    # so the vector path has a few hundred vertices instead of one per evaluation.
+    improved = np.r_[True, np.diff(cop_best_so_far) != 0]
+    improved[-1] = True
+    ax.plot(eval_idx[improved], cop_best_so_far[improved], color="black", lw=1.1, drawstyle="steps-post",
             label=r"$\mathrm{Best\ so\ far}$", zorder=3)
     ax.axhline(0.0, color="#d64545", ls="--", lw=1.5, alpha=0.7)
 
@@ -796,7 +800,8 @@ def make_optimizer_progress_plot(
     output_root = Path(output_dir)
     output_path = output_root / refrigerant / f"Optimizer Progress - {refrigerant}{file_suffix}.pdf"
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(output_path, dpi=1000, bbox_inches="tight")
+    # dpi only sets the resolution of the rasterized scatters, text and lines stay vector (600 as the scatter matrix)
+    fig.savefig(output_path, dpi=600, bbox_inches="tight")
     if verbose:
         logger.info(f"Saved: {output_path}")
     return fig
